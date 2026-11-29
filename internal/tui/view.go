@@ -124,7 +124,7 @@ func (m *model) view(width, height int) string {
 		if name == "" {
 			name = m.last.Status
 		}
-		line(name + "  " + m.last.Title + " · " + m.last.Artist)
+		line(name + " [mpv]  " + m.last.Title + " · " + m.last.Artist)
 		if p := progress(m.last.Position, m.last.Duration, width); p != "" {
 			line(p)
 		}

@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"music_player/internal/desktop"
 	"music_player/internal/qqmusic"
 )
 
@@ -111,13 +110,13 @@ func (p *Player) play(ctx context.Context, source string, t qqmusic.Track, extra
 
 func (p *Player) current() *playback { p.mu.RLock(); defer p.mu.RUnlock(); return p.now }
 
-func (p *Player) Status(ctx context.Context) (desktop.State, error) {
+func (p *Player) Status(ctx context.Context) (State, error) {
 	if err := ctx.Err(); err != nil {
-		return desktop.State{}, err
+		return State{}, err
 	}
 	s := p.current()
 	if s == nil {
-		return desktop.State{Status: "Stopped"}, nil
+		return State{Status: "Stopped"}, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,7 +180,7 @@ type playback struct {
 	mu                   sync.Mutex
 	changed              chan struct{}
 	mid                  string
-	state                desktop.State
+	state                State
 	err                  error
 	started, paused, eof bool
 }
@@ -201,7 +200,7 @@ func start(ctx context.Context, exe string, t qqmusic.Track, extraArgs []string)
 	if err != nil {
 		return nil, fmt.Errorf("启动 mpv: %w", err)
 	}
-	s := &playback{mid: t.MID, process: cmd, conn: conn, done: make(chan struct{}), changed: make(chan struct{}), state: desktop.State{Title: t.Title, Artist: t.Artist, Status: "Opening"}}
+	s := &playback{mid: t.MID, process: cmd, conn: conn, done: make(chan struct{}), changed: make(chan struct{}), state: State{Title: t.Title, Artist: t.Artist, Status: "Opening"}}
 	go func() { _ = cmd.Wait(); close(s.done) }()
 	go s.read()
 	return s, nil

@@ -1,5 +1,4 @@
-// Package qqmusic reads QQ Music playlist metadata and resolves the IDs accepted
-// by the Windows desktop client.
+// Package qqmusic reads QQ Music playlist and song metadata.
 package qqmusic
 
 import (
@@ -10,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -147,55 +145,4 @@ func fetch(ctx context.Context, client *http.Client, key string, id int64) (Play
 		}
 	}
 	return Playlist{}, errors.New("歌单超出分页限制")
-}
-
-// ResolveID checks the MID returned by the public catalog before accepting the
-// numeric ID. Only ordinary songs can be passed to the song_type=0 launcher.
-func ResolveID(ctx context.Context, t Track) (int64, error) {
-	return resolveID(ctx, apiClient, t)
-}
-
-func resolveID(ctx context.Context, client *http.Client, t Track) (int64, error) {
-	if t.ID > 0 && t.ID <= 4294967295 {
-		return t.ID, nil
-	}
-	if strings.TrimSpace(t.MID) == "" {
-		return 0, errors.New("曲目缺少 QQ 音乐 MID")
-	}
-	payload, err := json.Marshal(map[string]any{
-		"comm":     map[string]int{"ct": 24, "cv": 0},
-		"songinfo": map[string]any{"module": "music.pf_song_detail_svr", "method": "get_song_detail_yqq", "param": map[string]any{"song_mid": t.MID, "song_type": 0}},
-	})
-	if err != nil {
-		return 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogAPI+"?"+url.Values{"data": {string(payload)}}.Encode(), nil)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Referer", "https://y.qq.com/")
-	var result struct {
-		Code     *int `json:"code"`
-		SongInfo struct {
-			Code *int `json:"code"`
-			Data struct {
-				Track struct {
-					ID   int64  `json:"id"`
-					MID  string `json:"mid"`
-					Type *int   `json:"type"`
-				} `json:"track_info"`
-			} `json:"data"`
-		} `json:"songinfo"`
-	}
-	if err := readJSON(client, req, &result); err != nil {
-		return 0, fmt.Errorf("查询 QQ 音乐曲目编号: %w", err)
-	}
-	tr := result.SongInfo.Data.Track
-	if result.Code == nil || *result.Code != 0 || result.SongInfo.Code == nil || *result.SongInfo.Code != 0 || tr.ID <= 0 || tr.ID > 4294967295 || tr.MID != t.MID {
-		return 0, errors.New("QQ 音乐未返回所选曲目对应的数字 ID")
-	}
-	if tr.Type == nil || *tr.Type != 0 {
-		return 0, errors.New("当前客户端点播仅支持普通歌曲")
-	}
-	return tr.ID, nil
 }

@@ -11,8 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Search the QQ Music public song catalog. The numeric IDs in these results
-// identify individual recordings and can be dispatched to the desktop client.
+// Search the QQ Music public song catalog for individual recordings.
 func Search(ctx context.Context, keyword string) ([]Track, error) {
 	return search(ctx, apiClient, keyword)
 }

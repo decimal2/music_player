@@ -15,7 +15,6 @@ SOURCE_FILES = (
     ".gitignore", "LICENSE", "README.md", "go.mod", "install.ps1",
     "install.sh", "scripts/package.py", "scripts/prepare_mpv.py", ".github/workflows/build.yml",
     "internal/account/bridge.py", "internal/account/test_bridge.py", "internal/account/requirements.txt",
-    "internal/desktop/session.ps1",
 )
 
 

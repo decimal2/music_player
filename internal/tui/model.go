@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"music_player/internal/desktop"
 	"music_player/internal/qqmusic"
+	"music_player/internal/streamplayer"
 )
 
 type Choice struct {
@@ -22,7 +22,7 @@ type Callbacks struct {
 	Load   func(context.Context, string) (qqmusic.Playlist, error)
 	Play   func(context.Context, qqmusic.Track) error
 	Toggle func(context.Context) error
-	Status func(context.Context) (desktop.State, error)
+	Status func(context.Context) (streamplayer.State, error)
 }
 
 type App struct {
@@ -60,7 +60,7 @@ type model struct {
 
 	// Active indexes are associated with this exact playlist snapshot.
 	playing      int
-	last         desktop.State
+	last         streamplayer.State
 	endConsumed  bool
 	observed     bool
 	observedAt   time.Time
@@ -150,14 +150,14 @@ func (m *model) replace(p qqmusic.Playlist) {
 	m.saved = append(m.saved, Choice{p.ID, p.Name})
 }
 
-func sameMetadata(t qqmusic.Track, s desktop.State) bool {
+func sameMetadata(t qqmusic.Track, s streamplayer.State) bool {
 	return strings.TrimSpace(t.Title) != "" && strings.TrimSpace(t.Artist) != "" &&
 		s.Matches(t.Title, t.Artist)
 }
 
-// Prefer a definitive end-of-file event from the owned player. For SMTC, use
-// a fresh, matching transition from Playing near the end to Stopped.
-func (m *model) observe(s desktop.State, at time.Time) bool {
+// Prefer the end-of-file event. With metadata alone, look for a fresh
+// transition from Playing near the end to Stopped.
+func (m *model) observe(s streamplayer.State, at time.Time) bool {
 	prev, was, seenAt := m.last, m.observed, m.observedAt
 	m.last, m.observed, m.observedAt = s, false, at
 	if m.playing < 0 || m.playing >= len(m.list.Tracks) {

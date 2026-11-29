@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode"
 
-	"music_player/internal/desktop"
 	"music_player/internal/qqmusic"
+	"music_player/internal/streamplayer"
 )
 
 type result struct {
@@ -22,7 +22,7 @@ type result struct {
 	track    qqmusic.Track
 	kind     string
 	playlist qqmusic.Playlist
-	state    desktop.State
+	state    streamplayer.State
 	epoch    uint64
 	index    int
 	err      error

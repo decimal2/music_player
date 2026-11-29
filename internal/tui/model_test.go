@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"music_player/internal/desktop"
 	"music_player/internal/qqmusic"
+	"music_player/internal/streamplayer"
 )
 
 func sampleModel() *model {
@@ -47,7 +47,7 @@ func TestEndEvidence(t *testing.T) {
 				m.list.Tracks[1].Title = "第一首"
 				m.list.Tracks[1].Artist = "某人"
 			}
-			state := desktop.State{Status: "Playing", Title: "第一首", Artist: "某人", Position: tc.pos, Duration: time.Minute}
+			state := streamplayer.State{Status: "Playing", Title: "第一首", Artist: "某人", Position: tc.pos, Duration: time.Minute}
 			now := time.Now()
 			if m.observe(state, now) {
 				t.Fatal("提前切歌")
@@ -101,7 +101,7 @@ func TestNonBlockingRapidRequests(t *testing.T) {
 	m := sampleModel()
 	c := controller{model: m, ctx: context.Background(), results: make(chan result, 2), calls: Callbacks{
 		Play:   func(context.Context, qqmusic.Track) error { return nil },
-		Status: func(context.Context) (desktop.State, error) { return desktop.State{}, nil },
+		Status: func(context.Context) (streamplayer.State, error) { return streamplayer.State{}, nil },
 	}}
 	c.key("enter")
 	c.key("n")
@@ -146,7 +146,7 @@ func TestCatalogSearchReturnsToPlaylist(t *testing.T) {
 			called <- q
 			return []qqmusic.Track{tr}, nil
 		},
-		Status: func(context.Context) (desktop.State, error) { return desktop.State{}, nil },
+		Status: func(context.Context) (streamplayer.State, error) { return streamplayer.State{}, nil },
 		Play: func(_ context.Context, target qqmusic.Track) error {
 			if target != tr {
 				t.Errorf("点播错误 %+v", target)
@@ -208,7 +208,7 @@ func TestOwnedPlayerNaturalEOF(t *testing.T) {
 	// The UI may never observe Playing for a short song. Identical display
 	// metadata is common for different recordings and repeated entries.
 	m.list.Tracks[1] = m.list.Tracks[0]
-	s := desktop.State{Status: "Stopped", EndedMID: "different-mid"}
+	s := streamplayer.State{Status: "Stopped", EndedMID: "different-mid"}
 	now := time.Now()
 	if m.observe(s, now) {
 		t.Fatal("advanced on another MID")

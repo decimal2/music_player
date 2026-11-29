@@ -26,6 +26,8 @@
 
 请保留解压目录。安装前已打开的其他终端需要重新打开。如果之前用旧安装包装到了 C 盘，可以在新打开的 PowerShell 中用 `(Get-Command music_player.exe).Source` 确认当前使用的程序路径。旧安装的数据不会自动清理，账号与播放器配置仍保存在用户配置目录中。
 
+PowerShell 中的 `.\music_player.exe` 会打开当前目录里的同名文件。升级后也可以用完整路径启动，比如 `& "E:\music_player\music_player.exe"`。播放状态旁会显示 `[mpv]`。
+
 ### Linux（Bash 或 Zsh）
 
 1. 下载 `music_player-linux-amd64.tar.gz`。准备 Python 3.10+ 和 venv。在 Ubuntu 24.04 上可以运行：

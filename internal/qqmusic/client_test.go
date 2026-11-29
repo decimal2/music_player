@@ -90,28 +90,6 @@ func TestFetchRealEmptyAndMidPageFailure(t *testing.T) {
 	}
 }
 
-func TestResolveIDByMID(t *testing.T) {
-	for _, test := range []struct {
-		body     string
-		expected int64
-	}{
-		{`{"code":0,"songinfo":{"code":0,"data":{"track_info":{"id":97773,"mid":"0039MnYb0qxYhV","type":0}}}}`, 97773},
-		{`{"code":0,"songinfo":{"code":0,"data":{"track_info":{"id":97773,"mid":"other","type":0}}}}`, 0},
-		{`{"code":0,"songinfo":{"code":0,"data":{"track_info":{"id":97773,"mid":"0039MnYb0qxYhV","type":111}}}}`, 0},
-	} {
-		client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host != "u.y.qq.com" || r.Header.Get("Authorization") != "" || !strings.Contains(r.URL.Query().Get("data"), "0039MnYb0qxYhV") {
-				t.Fatal("unexpected request")
-			}
-			return reply(200, test.body), nil
-		})}
-		id, err := resolveID(context.Background(), client, Track{MID: "0039MnYb0qxYhV"})
-		if id != test.expected || (err == nil) != (id != 0) {
-			t.Fatalf("%d, %v", id, err)
-		}
-	}
-}
-
 func TestPlaylistInput(t *testing.T) {
 	for _, s := range []string{"123", " 123 ", "https://y.qq.com/n/ryqq_v2/playlist/123",
 		"分享歌单 https://i2.y.qq.com/a/playlist/123 《歌单》", "https://i.y.qq.com/n2/m/share/details/taoge.html?id=123"} {
