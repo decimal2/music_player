@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -135,6 +136,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, "QQ 音乐账号已连接。")
 		if o.login && bare && !o.list {
+			if runtime.GOOS == "windows" {
+				fmt.Fprintln(os.Stderr, `运行 music_player.exe 即可进入播放器。在程序所在目录也可运行 .\music_player.exe。`)
+			} else {
+				fmt.Fprintln(os.Stderr, "运行 music_player 即可进入播放器。在程序所在目录也可运行 ./music_player。")
+			}
 			return nil
 		}
 	}
