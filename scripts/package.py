@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 SOURCE_FILES = (
     ".gitignore", "LICENSE", "README.md", "go.mod", "install.ps1",
-    "install.sh", "scripts/package.py", ".github/workflows/build.yml",
+    "install.sh", "scripts/package.py", "scripts/prepare_mpv.py", ".github/workflows/build.yml",
     "internal/account/bridge.py", "internal/account/test_bridge.py", "internal/account/requirements.txt",
     "internal/desktop/session.ps1",
 )
@@ -34,7 +34,7 @@ def source_archive(stage: Path) -> Path:
     return target
 
 
-def client_archive(stage: Path, target: str) -> Path:
+def client_archive(stage: Path, target: str, mpv_bundle: Path | None) -> Path:
     system, arch = target.split("-")
     name = "music_player-" + target
     package = stage / name
@@ -48,6 +48,28 @@ def client_archive(stage: Path, target: str) -> Path:
         dest = package / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest)
+    if mpv_bundle is not None:
+        bundle = mpv_bundle.resolve(strict=True)
+        mpv = bundle / ("mpv.exe" if system == "windows" else "mpv")
+        if not mpv.is_file():
+            raise ValueError(f"Expected {mpv} in the mpv runtime bundle")
+        if system == "linux" and not os.access(mpv, os.X_OK):
+            raise ValueError(f"Linux mpv must be executable: {mpv}")
+        for path in bundle.rglob("*"):
+            if path.is_symlink() and (Path(os.readlink(path)).is_absolute()
+                                      or not path.resolve(strict=True).is_relative_to(bundle)):
+                raise ValueError(f"Runtime symlink must point inside the bundle: {path}")
+        if system == "windows":
+            for item in bundle.iterdir():
+                dest = package / item.name
+                if dest.exists():
+                    raise ValueError(f"mpv runtime would overwrite a player file: {item.name}")
+                if item.is_dir():
+                    shutil.copytree(item, dest)
+                else:
+                    shutil.copy2(item, dest)
+        else:
+            shutil.copytree(bundle, package / "mpv-runtime", symlinks=True)
     if system == "linux":
         # Web-uploaded repository files can lose the executable bit.
         (package / installer).chmod(0o755)
@@ -75,11 +97,15 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--source", action="store_true")
     group.add_argument("--target", choices=("windows-amd64", "linux-amd64", "linux-arm64", "windows-arm64"))
+    parser.add_argument("--mpv-bundle", type=Path, help="complete runtime directory for the selected target")
+    parser.add_argument("--output-dir", type=Path, default=DIST)
     args = parser.parse_args()
-    DIST.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=DIST) as temp:
+    if args.source and args.mpv_bundle:
+        parser.error("--mpv-bundle requires --target")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.output_dir) as temp:
         stage = Path(temp)
-        result = source_archive(stage) if args.source else client_archive(stage, args.target)
-        final = DIST / result.name
+        result = source_archive(stage) if args.source else client_archive(stage, args.target, args.mpv_bundle)
+        final = args.output_dir / result.name
         result.replace(final)
         print(final)

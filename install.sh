@@ -9,17 +9,23 @@ mkdir -p "$bindir"
 stage=$(mktemp "$bindir/.music_player.XXXXXXXX")
 trap 'rm -f "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
+bundled_mpv=$root/mpv-runtime/mpv
 
 if [ -f "$root/go.mod" ]; then
     command -v go >/dev/null || { echo "Install Go 1.22+ to build a checkout, or download a Linux release." >&2; exit 1; }
     (cd "$root" && go build -buildvcs=false -trimpath -o "$stage" ./cmd/music_player)
 elif [ -f "$root/music_player" ]; then
-    cp -- "$root/music_player" "$stage"
+    if [ -x "$bundled_mpv" ]; then
+        rm -- "$stage"
+        ln -s -- "$root/music_player" "$stage"
+    else
+        cp -- "$root/music_player" "$stage"
+    fi
 else
     echo "Run this installer from a complete checkout or extracted release." >&2
     exit 1
 fi
-chmod 755 "$stage"
+[ -L "$stage" ] || chmod 755 "$stage"
 "$stage" -help >/dev/null 2>&1 || { echo "The executable cannot run on this machine. Use a matching release or build the checkout." >&2; exit 1; }
 
 if [ -n "${MUSIC_PLAYER_PYTHON:-}" ]; then
@@ -59,7 +65,7 @@ case "${login_shell##*/}" in
     fish) ensure_path "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/music_player.fish" 'fish_add_path -g "$HOME/.local/bin"' ;;
 esac
 printf 'Installed %s\n' "$bindir/music_player"
-if ! command -v mpv >/dev/null; then
+if [ ! -L "$bindir/music_player" ] && ! command -v mpv >/dev/null; then
     echo "For audio, install mpv with your distribution (Ubuntu/Debian: sudo apt install mpv)."
 fi
 case ":$PATH:" in

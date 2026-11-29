@@ -22,20 +22,24 @@ import (
 	"music_player/internal/qqmusic"
 )
 
-// Executable finds mpv on PATH or alongside the Windows player in a portable install.
+// Executable prefers the runtime shipped with the player.
 func Executable() (string, error) {
-	if path, err := exec.LookPath("mpv"); err == nil {
-		return path, nil
-	}
-	if runtime.GOOS == "windows" {
-		if app, err := os.Executable(); err == nil {
-			path := filepath.Join(filepath.Dir(app), "mpv.exe")
-			if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
+	if app, err := os.Executable(); err == nil {
+		name := "mpv"
+		if runtime.GOOS == "windows" {
+			name = "mpv.exe"
+		}
+		root := filepath.Dir(app)
+		for _, path := range []string{filepath.Join(root, "mpv-runtime", name), filepath.Join(root, name)} {
+			if path, err := exec.LookPath(path); err == nil {
 				return path, nil
 			}
 		}
 	}
-	return "", errors.New("请安装 mpv 并加入 PATH，Windows 也可将 mpv.exe 及其依赖放在播放器旁边")
+	if path, err := exec.LookPath("mpv"); err == nil {
+		return path, nil
+	}
+	return "", errors.New("找不到 mpv，请完整解压带 mpv 的安装包，或将 mpv 加入 PATH")
 }
 
 type Player struct {

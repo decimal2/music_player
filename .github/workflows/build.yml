@@ -60,8 +60,17 @@ jobs:
           music_player.exe -help
           if ($LASTEXITCODE -ne 0) { throw 'Player smoke test failed.' }
 
+      - name: Prepare bundled mpv
+        run: python scripts/prepare_mpv.py --target ${{ matrix.target }} --output dist/mpv-runtime
       - name: Package release
-        run: python scripts/package.py --target ${{ matrix.target }}
+        run: python scripts/package.py --target ${{ matrix.target }} --mpv-bundle dist/mpv-runtime
+      - name: Run mpv from the extracted Linux release
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tar -xzf dist/music_player-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          cd /tmp
+          "$RUNNER_TEMP/music_player-linux-amd64/mpv-runtime/mpv" --version
       - name: Install the extracted Windows release
         if: runner.os == 'Windows'
         shell: powershell
@@ -70,6 +79,8 @@ jobs:
           Expand-Archive -LiteralPath dist/music_player-windows-amd64.zip -DestinationPath $unpack
           $root = Join-Path $unpack 'music_player-windows-amd64'
           Set-Location $env:RUNNER_TEMP
+          & "$root\mpv.com" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled mpv could not start.' }
           $installOutput = & "$root\install.ps1"
           $installOutput
           $summary = $installOutput -join "`n"
