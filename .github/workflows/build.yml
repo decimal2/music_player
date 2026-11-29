@@ -53,7 +53,7 @@ jobs:
         shell: powershell
         run: |
           .\install.ps1
-          & "$env:LOCALAPPDATA\Programs\music_player\venv\Scripts\python.exe" -m unittest discover -s internal/account -p test_bridge.py
+          & ".\.venv\Scripts\python.exe" -m unittest discover -s internal/account -p test_bridge.py
           if ($LASTEXITCODE -ne 0) { throw 'QR SDK contract tests failed.' }
           Set-Location $env:RUNNER_TEMP
           (Get-Command music_player.exe -CommandType Application).Source
@@ -62,6 +62,22 @@ jobs:
 
       - name: Package release
         run: python scripts/package.py --target ${{ matrix.target }}
+      - name: Install the extracted Windows release
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $unpack = Join-Path $env:RUNNER_TEMP 'release with spaces'
+          Expand-Archive -LiteralPath dist/music_player-windows-amd64.zip -DestinationPath $unpack
+          $root = Join-Path $unpack 'music_player-windows-amd64'
+          Set-Location $env:RUNNER_TEMP
+          & "$root\install.ps1"
+          if ((Get-Command music_player.exe -CommandType Application).Source -ne "$root\music_player.exe") {
+            throw 'The extracted player did not take precedence on PATH.'
+          }
+          & "$root\.venv\Scripts\python.exe" -I -c "import sys, pathlib, qqmusic_api; assert pathlib.Path(qqmusic_api.__file__).is_relative_to(pathlib.Path(sys.argv[1]))" "$root\.venv"
+          if ($LASTEXITCODE -ne 0) { throw 'SDK was not installed in the extracted directory.' }
+          music_player.exe -help
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted player smoke test failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: music_player-${{ matrix.target }}

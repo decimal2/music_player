@@ -36,6 +36,17 @@ type request struct {
 }
 
 func interpreter() (string, error) {
+	if runtime.GOOS == "windows" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", fmt.Errorf("定位播放器目录: %w", err)
+		}
+		// Resolve from the installed player even when launched from another directory.
+		python := filepath.Join(filepath.Dir(exe), ".venv", "Scripts", "python.exe")
+		if info, err := os.Stat(python); err == nil && info.Mode().IsRegular() {
+			return python, nil
+		}
+	}
 	if override := os.Getenv("MUSIC_PLAYER_PYTHON"); override != "" {
 		return exec.LookPath(override)
 	}

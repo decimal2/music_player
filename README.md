@@ -9,13 +9,13 @@
 ### Windows（PowerShell）
 
 1. 安装 Python 3.10 或更高版本。如果要使用 QQ 音乐桌面客户端播放，也请安装客户端并登录同一账号。
-2. 下载 `music_player-windows-amd64.zip`，右键选择“全部解压”。进入含有 `install.ps1` 的文件夹，在资源管理器地址栏输入 `powershell` 并回车。在打开的窗口运行：
+2. 下载 **v0.1.1 或更高版本**的 `music_player-windows-amd64.zip`，完整解压到你想长期存放播放器的位置。比如要装在 E 盘，就把含有 `install.ps1` 和 `music_player.exe` 的文件夹放在 `E:\music_player`。打开该文件夹，在资源管理器地址栏输入 `powershell` 并回车，然后运行：
 
    ```powershell
    .\install.ps1
    ```
 
-3. 看到 `Installed` 后，可以切换到任意目录。使用桌面客户端播放时，首次运行 `-configure`，按提示粘贴**你电脑上 QQMusic.exe 的完整路径**。路径只需设置一次，客户端移动后可以重新配置。
+3. 看到 `Installed` 后，播放器就安装好了。以上例为准，运行的是 `E:\music_player\music_player.exe`，扫码依赖装在 `E:\music_player\.venv`。脚本会把 `E:\music_player` 加入当前用户的 PATH，今后从任意目录打开播放器都能找到这套依赖，无需激活虚拟环境。使用桌面客户端播放时，首次运行 `-configure`，按提示粘贴**你电脑上 QQMusic.exe 的完整路径**。
 
    ```powershell
    cd $HOME
@@ -25,7 +25,7 @@
 
 4. 用手机 QQ 扫描终端二维码并确认。之后在任意目录输入 `music_player.exe` 即可打开播放器。
 
-安装脚本会将播放器所在的 `%LOCALAPPDATA%\Programs\music_player` 加入当前用户的 PATH。安装前已打开的其他终端需要重新打开。如果使用 mpv 播放，可以跳过 QQMusic.exe 路径配置，登录后运行 `music_player.exe -backend mpv`。
+请保留解压目录。安装前已打开的其他终端需要重新打开。如果从 v0.1.0 升级，可以在新打开的 PowerShell 中用 `(Get-Command music_player.exe).Source` 确认当前使用的程序路径。旧安装的数据不会自动清理，账号与播放器配置仍保存在用户配置目录中。如果使用 mpv 播放，可以跳过 QQMusic.exe 路径配置，登录后运行 `music_player.exe -backend mpv`。
 
 ### Linux（Bash 或 Zsh）
 
