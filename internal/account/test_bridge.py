@@ -1,4 +1,5 @@
 """Contract checks for the pinned QQMusicApi integration (run inside the install venv)."""
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -53,3 +54,21 @@ class AccountBridgeTests(unittest.IsolatedAsyncioTestCase):
         async with Client() as client:
             self.assertTrue(callable(client.user.get_fav_songlist("example").iter_items))
             self.assertTrue(callable(client.songlist.get_detail(42).paginate))
+
+    async def test_stream_bypasses_unneeded_cdn_dispatch(self):
+        track = SimpleNamespace(mid="song", type=0, file=SimpleNamespace(media_mid="media"))
+        row = SimpleNamespace(mid="song", result=0, purl="https://isure.stream.qqmusic.qq.com/example")
+        song = SimpleNamespace(get_detail=AsyncMock(return_value=SimpleNamespace(track=track)),
+                               get_song_urls=AsyncMock(return_value=SimpleNamespace(data=[row])),
+                               get_cdn_dispatch=AsyncMock())
+        self.assertEqual(row.purl, await bridge.stream(SimpleNamespace(song=song), "song"))
+        song.get_cdn_dispatch.assert_not_awaited()
+
+    async def test_stream_can_use_default_host_when_dispatch_times_out(self):
+        track = SimpleNamespace(mid="song", type=0, file=SimpleNamespace(media_mid="media"))
+        row = SimpleNamespace(mid="song", result=0, purl="file.mp3?vkey=example")
+        song = SimpleNamespace(get_detail=AsyncMock(return_value=SimpleNamespace(track=track)),
+                               get_song_urls=AsyncMock(return_value=SimpleNamespace(data=[row])),
+                               get_cdn_dispatch=AsyncMock(side_effect=asyncio.TimeoutError))
+        self.assertEqual("https://isure.stream.qqmusic.qq.com/file.mp3?vkey=example",
+                         await bridge.stream(SimpleNamespace(song=song), "song"))

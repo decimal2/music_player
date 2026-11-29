@@ -20,7 +20,7 @@ type Choice struct {
 type Callbacks struct {
 	Search func(context.Context, string) ([]qqmusic.Track, error)
 	Load   func(context.Context, string) (qqmusic.Playlist, error)
-	Play   func(context.Context, qqmusic.Track) error
+	Play   func(context.Context, qqmusic.Track, func()) error
 	Toggle func(context.Context) error
 	Status func(context.Context) (streamplayer.State, error)
 }

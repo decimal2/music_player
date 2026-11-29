@@ -82,7 +82,7 @@ func TestRefreshAndSelection(t *testing.T) {
 func TestKeyboardSwitchAndPlay(t *testing.T) {
 	m := sampleModel()
 	track := make(chan qqmusic.Track, 1)
-	c := controller{model: m, ctx: context.Background(), results: make(chan result, 1), calls: Callbacks{Play: func(_ context.Context, tr qqmusic.Track) error { track <- tr; return nil }}}
+	c := controller{model: m, ctx: context.Background(), results: make(chan result, 1), calls: Callbacks{Play: func(_ context.Context, tr qqmusic.Track, _ func()) error { track <- tr; return nil }}}
 	c.key("down")
 	if c.cursor != 1 || c.playing != -1 {
 		t.Fatal("navigation changed playback")
@@ -100,7 +100,7 @@ func TestKeyboardSwitchAndPlay(t *testing.T) {
 func TestNonBlockingRapidRequests(t *testing.T) {
 	m := sampleModel()
 	c := controller{model: m, ctx: context.Background(), results: make(chan result, 2), calls: Callbacks{
-		Play:   func(context.Context, qqmusic.Track) error { return nil },
+		Play:   func(context.Context, qqmusic.Track, func()) error { return nil },
 		Status: func(context.Context) (streamplayer.State, error) { return streamplayer.State{}, nil },
 	}}
 	c.key("enter")
@@ -147,7 +147,7 @@ func TestCatalogSearchReturnsToPlaylist(t *testing.T) {
 			return []qqmusic.Track{tr}, nil
 		},
 		Status: func(context.Context) (streamplayer.State, error) { return streamplayer.State{}, nil },
-		Play: func(_ context.Context, target qqmusic.Track) error {
+		Play: func(_ context.Context, target qqmusic.Track, _ func()) error {
 			if target != tr {
 				t.Errorf("点播错误 %+v", target)
 			}
@@ -221,5 +221,32 @@ func TestOwnedPlayerNaturalEOF(t *testing.T) {
 	c.completed(result{kind: "play", index: 1, track: m.list.Tracks[1]})
 	if !m.observe(s, now) || m.observe(s, now) {
 		t.Fatal("same MID should advance once after a new play")
+	}
+}
+
+func TestPlayShowsOpeningAndDoesNotQueueDuplicateRequest(t *testing.T) {
+	c := controller{model: sampleModel(), ctx: context.Background(), results: make(chan result, 2),
+		calls: Callbacks{
+			Play: func(_ context.Context, _ qqmusic.Track, opening func()) error {
+				opening()
+				return nil
+			},
+			Status: func(context.Context) (streamplayer.State, error) { return streamplayer.State{}, nil },
+		}}
+	c.play(0)
+	if !strings.Contains(c.notice, "正在获取播放地址") {
+		t.Fatalf("unexpected request notice: %s", c.notice)
+	}
+	c.play(0)
+	if c.pendingPlay != -1 {
+		t.Fatal("queued the track that was already opening")
+	}
+	c.completed(<-c.results)
+	if c.busy != "play" || !strings.Contains(c.notice, "mpv 正在打开音频") {
+		t.Fatalf("opening cleared the pending request: %s", c.notice)
+	}
+	c.completed(<-c.results)
+	if c.playing != 0 || !strings.Contains(c.notice, "已确认播放") {
+		t.Fatalf("unexpected completed state: %s", c.notice)
 	}
 }

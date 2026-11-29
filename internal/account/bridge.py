@@ -99,9 +99,15 @@ async def stream(client, mid):
     item = urls.data[0]
     if item.result or not item.purl:
         raise PublicError(f"当前账号无法播放这首歌（QQ 音乐返回 {item.result}）")
-    cdns = (await client.song.get_cdn_dispatch()).sip
-    hosts = [base for base in cdns if base.startswith("https://")]
-    base = hosts[0] if hosts else "https://isure.stream.qqmusic.qq.com/"
+    base = "https://isure.stream.qqmusic.qq.com/"
+    if not urlsplit(item.purl).netloc:
+        # The CDN lookup is optional once QQ Music has authorized the file.
+        # Use the default HTTPS host if dispatch cannot answer promptly.
+        try:
+            cdns = (await asyncio.wait_for(client.song.get_cdn_dispatch(), timeout=2)).sip
+            base = next((host for host in cdns if host.startswith("https://")), base)
+        except asyncio.TimeoutError:
+            pass
     uri = urljoin(base, item.purl)
     host = urlsplit(uri).hostname or ""
     if urlsplit(uri).scheme != "https" or not host.endswith((".qq.com", ".gtimg.cn", ".gtimg.com", ".qqmusic.com")):

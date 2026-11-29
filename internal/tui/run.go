@@ -59,7 +59,10 @@ func (c *controller) play(i int) {
 		return
 	}
 	if c.busy == "play" {
-		c.pendingPlay = i
+		c.pendingPlay = -1
+		if i != c.pendingIndex {
+			c.pendingPlay = i
+		}
 		return
 	}
 	if c.busy != "" {
@@ -69,9 +72,17 @@ func (c *controller) play(i int) {
 	if c.origin != nil {
 		c.origin.playing = -1
 	}
-	c.begin("play", "正在点播 "+t.Title)
+	c.begin("play", "正在获取播放地址 · "+t.Title)
 	c.pendingIndex = i
-	c.async(func() result { return result{kind: "play", index: i, track: t, err: c.calls.Play(c.ctx, t)} })
+	c.async(func() result {
+		opening := func() {
+			select {
+			case c.results <- result{kind: "opening", track: t}:
+			case <-c.ctx.Done():
+			}
+		}
+		return result{kind: "play", index: i, track: t, err: c.calls.Play(c.ctx, t, opening)}
+	})
 }
 func (c *controller) step(delta int) {
 	i := c.playing
@@ -123,6 +134,10 @@ func (c *controller) poll() {
 	})
 }
 func (c *controller) completed(r result) {
+	if r.kind == "opening" {
+		c.notice = "mpv 正在打开音频 · " + r.track.Title
+		return
+	}
 	if r.kind == "startup" {
 		if c.busy == "startup" {
 			c.busy = ""

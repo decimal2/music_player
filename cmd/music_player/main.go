@@ -229,7 +229,7 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("序号超出范围，列表共有 %d 首", len(list.Tracks))
 	}
 	t := list.Tracks[o.play-1]
-	if err := player.play(ctx, t); err != nil {
+	if err := player.play(ctx, t, nil); err != nil {
 		return err
 	}
 	fmt.Printf("播放中：%s — %s\n", safeText(t.Title), safeText(t.Artist))
