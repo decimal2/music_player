@@ -35,7 +35,9 @@ func configure(root, raw string, in io.Reader, out io.Writer) error {
 		if cfg, err := profile.ReadSettings(root); err == nil && cfg.DesktopExecutable != "" {
 			fmt.Fprintf(out, "当前路径：%s\n", safeText(cfg.DesktopExecutable))
 		}
-		fmt.Fprint(out, "请粘贴 QQMusic.exe 的完整路径（输入 auto 恢复自动发现，直接回车取消）：")
+		fmt.Fprintln(out, `完整路径包括盘符、文件夹和文件名。例如 D:\软件\QQ音乐\QQMusic.exe`)
+		fmt.Fprintln(out, "在文件资源管理器中找到你电脑上的 QQMusic.exe，按住 Shift 右键点击文件，选择「复制为路径」。")
+		fmt.Fprint(out, "请粘贴复制的路径（输入 auto 恢复自动发现，直接回车取消）：")
 		line, err := bufio.NewReader(in).ReadString('\n')
 		if err != nil && !(err == io.EOF && len(line) > 0) {
 			return err
