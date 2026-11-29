@@ -2,42 +2,60 @@
 
 在 Windows PowerShell 或 Linux 终端里扫码登录 QQ 音乐，浏览个人歌单或搜索曲库，按当前账号权限播放歌曲。
 
-## 安装
+## 从 Release 安装并登录
 
-从源码安装需要 Go 1.22+ 和 Python 3.10+，克隆仓库后在根目录运行对应系统的安装脚本。如果从 GitHub Releases 下载预编译包，完整解压后运行目录内的安装脚本即可，无需安装 Go，只需准备 Python 3.10+ 以及 mpv 或 QQ 音乐桌面客户端。
+在 [GitHub Releases](https://github.com/decimal2/music_player/releases/latest) 的 **Assets** 中选择与你的系统对应的安装包。下面的两个包适用于 x86-64（Intel 或 AMD）电脑。预编译包无需安装 Go，首次安装时需要联网下载扫码依赖。
 
-### Windows
+### Windows（PowerShell）
 
-在 PowerShell 中运行：
+1. 安装 Python 3.10 或更高版本。如果要使用 QQ 音乐桌面客户端播放，也请安装客户端并登录同一账号。
+2. 下载 `music_player-windows-amd64.zip`，右键选择“全部解压”。进入含有 `install.ps1` 的文件夹，在资源管理器地址栏输入 `powershell` 并回车。在打开的窗口运行：
 
-```powershell
-.\install.ps1
-music_player.exe -configure
-music_player.exe
-```
+   ```powershell
+   .\install.ps1
+   ```
 
-`-configure` 会提示输入本机 `QQMusic.exe` 的完整路径。在资源管理器中用“复制文件地址”即可直接粘贴（支持带空格的路径），确认文件有效后，路径会保存在当前用户的 `%APPDATA%\music_player\config.json`。如果之后客户端升级、移动了安装目录或更换了盘符，重新运行一次 `music_player.exe -configure` 更新路径即可。
+3. 看到 `Installed` 后，可以切换到任意目录。使用桌面客户端播放时，首次运行 `-configure`，按提示粘贴**你电脑上 QQMusic.exe 的完整路径**。路径只需设置一次，客户端移动后可以重新配置。
 
-也可以在命令行中直接指定路径，或改回自动查找客户端：
+   ```powershell
+   cd $HOME
+   music_player.exe -configure
+   music_player.exe -login
+   ```
 
-```powershell
-music_player.exe -configure -qqmusic "E:\我的音乐软件\QQMusic.exe"
-music_player.exe -configure -qqmusic auto
-```
+4. 用手机 QQ 扫描终端二维码并确认。之后在任意目录输入 `music_player.exe` 即可打开播放器。
 
-`install.ps1` 会将程序安装到 `%LOCALAPPDATA%\Programs\music_player` 并写入当前用户的 PATH；安装前已经打开的其他 PowerShell 窗口需要重新打开。通过桌面客户端播放时，请在 QQ 音乐客户端中也登录同一账号；Windows 10 1809 及以上版本可通过系统媒体会话读取播放状态。如果不想依赖桌面客户端，也可以安装 mpv，运行 `music_player.exe -backend mpv` 直接用扫码账号播放。
+安装脚本会将播放器所在的 `%LOCALAPPDATA%\Programs\music_player` 加入当前用户的 PATH。安装前已打开的其他终端需要重新打开。如果使用 mpv 播放，可以跳过 QQMusic.exe 路径配置，登录后运行 `music_player.exe -backend mpv`。
 
-### Linux
+### Linux（Bash 或 Zsh）
 
-先安装 mpv 和 Python 的 venv 模块（例如 Ubuntu / Debian 下运行 `sudo apt install mpv python3-venv`），然后在项目根目录执行：
+1. 下载 `music_player-linux-amd64.tar.gz`。准备 Python 3.10+、venv 和 mpv。在 Ubuntu 24.04 上可以运行：
 
-```bash
-sh ./install.sh
-export PATH="$HOME/.local/bin:$PATH"
-music_player
-```
+   ```bash
+   sudo apt install python3 python3-venv mpv
+   ```
 
-程序会安装到 `~/.local/bin/music_player`，安装脚本会把该目录写入 shell 配置文件供新终端使用，上面的 `export` 则让当前 Bash 或 Zsh 窗口立即生效。Windows 和 Linux 的安装脚本都会创建独立的 Python 虚拟环境来安装扫码登录依赖；Linux 下播放音频需要系统有可用的音频输出设备。
+2. 在下载文件所在目录打开终端，完整解压并运行安装脚本：
+
+   ```bash
+   tar -xzf music_player-linux-amd64.tar.gz
+   sh ./music_player-linux-amd64/install.sh
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+3. 切换到其他目录，扫码登录，再启动播放器：
+
+   ```bash
+   cd ~
+   music_player -login
+   music_player
+   ```
+
+安装脚本会将程序放到 `~/.local/bin/music_player` 并为新终端配置 PATH。上面的 `export` 让当前终端立即生效。Linux 使用 mpv 播放，无需配置 QQMusic.exe。
+
+### 从源码安装
+
+安装 Go 1.22+ 和上述系统依赖后，在克隆的仓库根目录运行 `.\install.ps1`（Windows）或 `sh ./install.sh`（Linux）。之后按上面的步骤登录和启动。
 
 ## 扫码和歌单
 
