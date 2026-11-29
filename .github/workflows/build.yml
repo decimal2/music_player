@@ -70,7 +70,12 @@ jobs:
           Expand-Archive -LiteralPath dist/music_player-windows-amd64.zip -DestinationPath $unpack
           $root = Join-Path $unpack 'music_player-windows-amd64'
           Set-Location $env:RUNNER_TEMP
-          & "$root\install.ps1"
+          $installOutput = & "$root\install.ps1"
+          $installOutput
+          $summary = $installOutput -join "`n"
+          if ($summary -notmatch '(?s)Usage of music_player\.exe:.*Installed .*Python environment: .*Run music_player\.exe -login in PowerShell\.') {
+            throw 'The installer did not print its help and login instructions in order.'
+          }
           if ((Get-Command music_player.exe -CommandType Application).Source -ne "$root\music_player.exe") {
             throw 'The extracted player did not take precedence on PATH.'
           }

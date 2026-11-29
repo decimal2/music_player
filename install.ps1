@@ -25,7 +25,15 @@ try {
         } finally { Pop-Location }
         $player = $stage
     }
-    & $player -help
+    # Go writes flag help to stderr. Capture it without treating it as a
+    # terminating PowerShell error, and display it after installation.
+    try {
+        $ErrorActionPreference = 'Continue'
+        $usage = & $player -help 2>&1
+    } finally {
+        $ErrorActionPreference = 'Stop'
+    }
+    if ($LASTEXITCODE -ne 0) { $usage | ForEach-Object { Write-Output $_.ToString() } }
     Assert-Exit 'Could not run music_player.exe'
 
     $python = Join-Path $venv 'Scripts\python.exe'
@@ -71,6 +79,13 @@ if ($newPath -cne $userPath) {
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
 }
 $env:Path = Get-PlayerPath $env:Path
+if ([Environment]::UserInteractive -and -not [Console]::IsOutputRedirected) {
+    try { Clear-Host } catch {
+        # Some PowerShell hosts cannot clear the screen.
+    }
+}
+$usage | ForEach-Object { Write-Output $_.ToString() }
+Write-Output ''
 Write-Output "Installed $dest"
 Write-Output "Python environment: $venv"
-Write-Output 'Run music_player.exe in PowerShell.'
+Write-Output 'Run music_player.exe -login in PowerShell.'
