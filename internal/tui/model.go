@@ -31,6 +31,13 @@ type App struct {
 	Saved       []Choice
 	Notice      string
 	Callbacks   Callbacks
+	Sync        func(context.Context) (SyncResult, error)
+}
+
+type SyncResult struct {
+	Playlist qqmusic.Playlist
+	Saved    []Choice
+	Notice   string
 }
 
 type screen int

@@ -152,20 +152,29 @@ func run(ctx context.Context, args []string) error {
 		s.fetch = func(ctx context.Context, _ string, id int64) (qqmusic.Playlist, error) { return account.Fetch(ctx, id) }
 	}
 	id := s.store.Last()
-	var remote []account.Choice
-	var notices []string
-	if uid != "" && (o.list && bare || !o.list && o.play == 0) {
-		listsCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		remote, err = account.Lists(listsCtx)
-		cancel()
-		if err != nil {
-			if o.list || ctx.Err() != nil {
-				return err
-			}
-			notices = append(notices, "账号歌单读取失败："+err.Error())
+	if player != nil && o.play == 0 {
+		var cached profile.Snapshot
+		if o.playlist == "" && id > 0 {
+			cached, _ = s.store.Load(id)
 		}
+		app := tui.App{
+			SearchQuery: o.query,
+			Playlist:    cached.List,
+			Saved:       choices(nil, s.store.Choices()),
+			Callbacks:   tui.Callbacks{Search: qqmusic.Search, Load: s.load, Play: player.play, Toggle: player.Toggle, Status: player.Status},
+		}
+		app.Sync = func(ctx context.Context) (tui.SyncResult, error) {
+			return s.syncInteractive(ctx, id, o.playlist, o.query, uid != "")
+		}
+		return tui.Run(ctx, &app)
 	}
 	if o.list && bare && uid != "" {
+		listsCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		remote, err := account.Lists(listsCtx)
+		cancel()
+		if err != nil {
+			return err
+		}
 		for _, p := range remote {
 			fmt.Printf("%d  %s\n", p.ID, safeText(p.Name))
 		}
@@ -181,6 +190,7 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	var snap profile.Snapshot
+	var notices []string
 	if o.query == "" && id > 0 {
 		fmt.Fprintln(os.Stderr, "正在同步 QQ 音乐歌单…")
 		var notice string
@@ -195,39 +205,35 @@ func run(ctx context.Context, args []string) error {
 	} else if id > 0 {
 		snap, _ = s.store.Load(id)
 	}
-	if o.play > 0 || o.list {
-		list := snap.List
-		if o.query != "" {
-			tracks, err := qqmusic.Search(ctx, o.query)
-			if err != nil {
-				return err
-			}
-			list = qqmusic.Playlist{Name: "搜索 · " + o.query, Tracks: tracks}
-		} else if id == 0 {
-			return errors.New("请选择 -playlist 歌单ID 或 -search 歌名")
-		}
-		for _, msg := range notices {
-			fmt.Fprintln(os.Stderr, safeText(msg))
-		}
-		if o.list {
-			fmt.Printf("%s（%d 首）\n", safeText(list.Name), len(list.Tracks))
-			for i, t := range list.Tracks {
-				fmt.Printf("%3d  %s — %s\n", i+1, safeText(t.Title), safeText(t.Artist))
-			}
-			return nil
-		}
-		if o.play > len(list.Tracks) {
-			return fmt.Errorf("序号超出范围，列表共有 %d 首", len(list.Tracks))
-		}
-		t := list.Tracks[o.play-1]
-		if err := player.play(ctx, t); err != nil {
+	list := snap.List
+	if o.query != "" {
+		tracks, err := qqmusic.Search(ctx, o.query)
+		if err != nil {
 			return err
 		}
-		fmt.Printf("播放中：%s — %s\n", safeText(t.Title), safeText(t.Artist))
-		return player.Wait(ctx)
+		list = qqmusic.Playlist{Name: "搜索 · " + o.query, Tracks: tracks}
+	} else if id == 0 {
+		return errors.New("请选择 -playlist 歌单ID 或 -search 歌名")
 	}
-	app := tui.App{SearchQuery: o.query, Playlist: snap.List, Notice: strings.Join(notices, " · "), Saved: choices(remote, s.store.Choices()), Callbacks: tui.Callbacks{Search: qqmusic.Search, Load: s.load, Play: player.play, Toggle: player.Toggle, Status: player.Status}}
-	return tui.Run(ctx, &app)
+	for _, msg := range notices {
+		fmt.Fprintln(os.Stderr, safeText(msg))
+	}
+	if o.list {
+		fmt.Printf("%s（%d 首）\n", safeText(list.Name), len(list.Tracks))
+		for i, t := range list.Tracks {
+			fmt.Printf("%3d  %s — %s\n", i+1, safeText(t.Title), safeText(t.Artist))
+		}
+		return nil
+	}
+	if o.play > len(list.Tracks) {
+		return fmt.Errorf("序号超出范围，列表共有 %d 首", len(list.Tracks))
+	}
+	t := list.Tracks[o.play-1]
+	if err := player.play(ctx, t); err != nil {
+		return err
+	}
+	fmt.Printf("播放中：%s — %s\n", safeText(t.Title), safeText(t.Artist))
+	return player.Wait(ctx)
 }
 
 // Keep service-supplied metadata from creating control sequences in the terminal.

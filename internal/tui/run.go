@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -23,6 +24,7 @@ type result struct {
 	kind     string
 	playlist qqmusic.Playlist
 	state    streamplayer.State
+	sync     SyncResult
 	epoch    uint64
 	index    int
 	err      error
@@ -33,10 +35,13 @@ type controller struct {
 	calls   Callbacks
 	results chan result
 	polling bool
+	work    sync.WaitGroup
 }
 
 func (c *controller) async(makeResult func() result) {
+	c.work.Add(1)
 	go func() {
+		defer c.work.Done()
 		r := makeResult()
 		select {
 		case c.results <- r:
@@ -118,6 +123,49 @@ func (c *controller) poll() {
 	})
 }
 func (c *controller) completed(r result) {
+	if r.kind == "startup" {
+		if c.busy == "startup" {
+			c.busy = ""
+			c.notice = r.sync.Notice
+			if r.err != nil {
+				c.notice = r.err.Error()
+			}
+			if r.sync.Saved != nil {
+				selected := int64(0)
+				if c.choice < len(c.saved) {
+					selected = c.saved[c.choice].ID
+				}
+				c.saved = r.sync.Saved
+				c.choice = len(c.saved)
+				for i, entry := range c.saved {
+					if entry.ID == selected {
+						c.choice = i
+						break
+					}
+				}
+			}
+			if r.sync.Playlist.ID != 0 {
+				c.replace(r.sync.Playlist)
+			}
+			c.poll()
+			return
+		}
+		for _, entry := range r.sync.Saved {
+			found := false
+			for i := range c.saved {
+				if c.saved[i].ID == entry.ID {
+					c.saved[i].Name = entry.Name
+					found = true
+					break
+				}
+			}
+			if !found {
+				c.saved = append(c.saved, entry)
+			}
+		}
+		c.poll()
+		return
+	}
 	if r.kind == "status" {
 		c.polling = false
 		if r.epoch != c.epoch || c.busy != "" {
@@ -287,8 +335,11 @@ func Run(ctx context.Context, a *App) error {
 	}
 	defer restore()
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	c := &controller{model: newModel(a), ctx: ctx, calls: a.Callbacks, results: make(chan result, 3)}
+	defer func() {
+		cancel()
+		c.work.Wait()
+	}()
 	chars := make(chan rune, 64)
 	inputErr := make(chan error, 1)
 	go readInput(ctx, os.Stdin, chars, inputErr)
@@ -299,7 +350,17 @@ func Run(ctx context.Context, a *App) error {
 	var seq string
 	var escTick <-chan time.Time
 	last := ""
-	if q := strings.TrimSpace(a.SearchQuery); q != "" {
+	q := strings.TrimSpace(a.SearchQuery)
+	if a.Sync != nil {
+		if q == "" {
+			c.begin("startup", "正在同步 QQ 音乐歌单… 按 Q 或 Ctrl+C 退出")
+		}
+		c.async(func() result {
+			data, err := a.Sync(ctx)
+			return result{kind: "startup", sync: data, err: err}
+		})
+	}
+	if q != "" {
 		c.search(q)
 	} else {
 		c.poll()

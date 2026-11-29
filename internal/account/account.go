@@ -181,6 +181,7 @@ func invoke(ctx context.Context, r request, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, python, "-I", "-X", "utf8", "-B", "-u", "-c", bridge)
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Dir = dir
 	stdout, err := cmd.StdoutPipe()
@@ -190,6 +191,8 @@ func invoke(ctx context.Context, r request, out any) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动扫码组件: %w", err)
 	}
+	stopReading := context.AfterFunc(ctx, func() { _ = stdout.Close() })
+	defer stopReading()
 	scan := bufio.NewScanner(stdout)
 	scan.Buffer(make([]byte, 4096), 32<<20)
 	var replyErr error
