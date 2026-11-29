@@ -1,0 +1,97 @@
+name: Build and release
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-amd64
+          - os: windows-2022
+            target: windows-amd64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install mpv for the Linux playback test
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpv
+      - run: go test -buildvcs=false ./...
+      - run: go vet -buildvcs=false ./...
+
+      # Exercise the same source installer used after git clone, then check lookup
+      # outside of the repository.
+      - name: Install on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sh ./install.sh
+          "$HOME/.local/share/music_player/venv/bin/python" -m unittest discover -s internal/account -p test_bridge.py
+          cd /tmp
+          . "$HOME/.profile"
+          command -v music_player
+          music_player -help
+
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          .\install.ps1
+          & "$env:LOCALAPPDATA\Programs\music_player\venv\Scripts\python.exe" -m unittest discover -s internal/account -p test_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'QR SDK contract tests failed.' }
+          Set-Location $env:RUNNER_TEMP
+          (Get-Command music_player.exe -CommandType Application).Source
+          music_player.exe -help
+          if ($LASTEXITCODE -ne 0) { throw 'Player smoke test failed.' }
+
+      - name: Package release
+        run: python scripts/package.py --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music_player-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: music_player-*
+          merge-multiple: true
+          path: packages
+      - name: Publish binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd packages
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" *.tar.gz *.zip SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" *.tar.gz *.zip SHA256SUMS.txt --verify-tag --generate-notes
+          fi

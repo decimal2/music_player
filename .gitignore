@@ -1,0 +1,22 @@
+# Local binaries and package output
+/music_player
+/music_player.exe
+/dist/
+*.test
+*.test.exe
+
+# Private user configuration and development environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+/.agents/
+/.aws/
+/.codex/
+
+# Published root documentation
+/*.md
+!/README.md
