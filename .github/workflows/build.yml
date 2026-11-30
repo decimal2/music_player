@@ -98,13 +98,13 @@ jobs:
           go test -c -o "$root\account-check.exe" ./internal/account
           if ($LASTEXITCODE -ne 0) { throw 'Could not build the account runtime test.' }
           Set-Location $env:RUNNER_TEMP
-          & "$root\account-check.exe" -test.v -test.run '^TestExtractedAccountRuntime$'
+          & "$root\account-check.exe" '-test.v' '-test.run=^TestExtractedAccountRuntime$'
           if ($LASTEXITCODE -ne 0) { throw 'Bundled account runtime failed.' }
           $version = & "$root\music_player.exe" --version
           if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch $env:GITHUB_SHA.Substring(0, 12)) { throw 'Missing build ID.' }
           & "$root\python-runtime\python.exe" -I -B -m unittest discover -s "$env:GITHUB_WORKSPACE\internal\account" -p 'test_*.py'
           if ($LASTEXITCODE -ne 0) { throw 'Relocated QR SDK failed.' }
-          & "$root\transport-check.exe" -test.v -test.run '^TestRealMpvTransport$'
+          & "$root\transport-check.exe" '-test.v' '-test.run=^TestRealMpvTransport$'
           if ($LASTEXITCODE -ne 0) { throw 'Bundled mpv transport failed.' }
           $installOutput = & "$root\install.ps1"
           $installOutput
