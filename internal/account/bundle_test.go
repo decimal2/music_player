@@ -12,6 +12,27 @@ import (
 	"time"
 )
 
+func requireInterpreter(t *testing.T, want string) string {
+	t.Helper()
+	got, err := interpreter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := os.Stat(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.Stat(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows can return either the long path or its 8.3 alias.
+	if !os.SameFile(found, expected) {
+		t.Fatalf("interpreter() = %q, want file %q", got, want)
+	}
+	return got
+}
+
 // CI places this test executable beside the extracted player and invokes it
 // from another directory. Test the same interpreter lookup and private bridge
 // protocol that the player's first launch uses, without making network requests.
@@ -32,10 +53,7 @@ func TestExtractedAccountRuntime(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = filepath.Join(root, "python.exe")
 	}
-	got, err := interpreter()
-	if err != nil || got != want {
-		t.Fatalf("python = %q (%v), want %q", got, err, want)
-	}
+	got := requireInterpreter(t, want)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	// Real bundled SDK takes the private bridge's guarded offline error path.

@@ -9,10 +9,7 @@ import (
 
 func TestInstalledInterpreterFromAnotherDirectory(t *testing.T) {
 	if want := os.Getenv("MUSIC_PLAYER_TEST_EXPECT_PYTHON"); want != "" {
-		got, err := interpreter()
-		if err != nil || got != want {
-			t.Fatalf("interpreter() = %q, %v; want %q", got, err, want)
-		}
+		requireInterpreter(t, want)
 		return
 	}
 
