@@ -18,20 +18,27 @@ type Choice struct {
 }
 
 type Callbacks struct {
-	Search func(context.Context, string) ([]qqmusic.Track, error)
-	Load   func(context.Context, string) (qqmusic.Playlist, error)
-	Play   func(context.Context, qqmusic.Track, func()) error
-	Toggle func(context.Context) error
-	Status func(context.Context) (streamplayer.State, error)
+	SearchCatalog func(context.Context, qqmusic.CatalogKind, string, int) (qqmusic.CatalogPage, error)
+	OpenCatalog   func(context.Context, qqmusic.CatalogEntry, int) (qqmusic.CatalogPage, error)
+	Login         func(context.Context, func(string)) (func() (bool, error), error)
+	Prefetch      func(context.Context, qqmusic.Track)
+	Select        func(int64) error
+	Load          func(context.Context, string, func(qqmusic.Playlist, int)) (qqmusic.Playlist, error)
+	Play          func(context.Context, qqmusic.Track, func(string)) error
+	Toggle        func(context.Context) error
+	Status        func(context.Context) (streamplayer.State, error)
 }
 
 type App struct {
-	SearchQuery string
-	Playlist    qqmusic.Playlist
-	Saved       []Choice
-	Notice      string
-	Callbacks   Callbacks
-	Sync        func(context.Context) (SyncResult, error)
+	Playlist      qqmusic.Playlist
+	Saved         []Choice
+	Notice        string
+	Callbacks     Callbacks
+	Sync          func(context.Context, func(qqmusic.Playlist, int)) (SyncResult, error)
+	SyncLibrary   func(context.Context) ([]Choice, error)
+	Cached        func() (qqmusic.Playlist, []Choice)
+	Updates       <-chan struct{}
+	LoginRequired bool
 }
 
 type SyncResult struct {
@@ -45,41 +52,80 @@ type screen int
 const (
 	songs screen = iota
 	library
-	inputLink
-	inputSearch
 )
 
-type snapshot struct {
-	list            qqmusic.Playlist
-	cursor, playing int
-	focus           screen
+type dialog int
+
+const (
+	noDialog dialog = iota
+	inputLink
+	inputSearch
+	help
+	queueView
+	login
+)
+
+// A queue is a snapshot of the tracks at the time of an explicit selection.
+// Browsing, appending search results, and refreshing replace the view only.
+type selection struct {
+	list      qqmusic.Playlist
+	index     int
+	previewID uint64
 }
 
-type model struct {
-	origin            *snapshot
-	returnFocus       screen
-	list              qqmusic.Playlist
-	saved             []Choice
-	focus             screen
-	cursor, choice    int
-	text              []rune
-	notice, pollError string
+func (s selection) track() qqmusic.Track { return s.list.Tracks[s.index] }
 
-	// Active indexes are associated with this exact playlist snapshot.
-	playing      int
-	last         streamplayer.State
-	endConsumed  bool
-	observed     bool
-	observedAt   time.Time
-	busy         string
-	pendingPlay  int
-	pendingIndex int
-	epoch        uint64
+// catalogView describes either a search or a page opened from its results.
+type catalogView struct {
+	query              string
+	category           qqmusic.CatalogKind
+	item               qqmusic.CatalogEntry
+	kind               qqmusic.CatalogKind
+	entries            []qqmusic.CatalogEntry
+	page, failedPage   int
+	more, searchFailed bool
+}
+type snapshot struct {
+	catalogView
+	origin                  *snapshot
+	note                    string
+	list                    qqmusic.Playlist
+	cursor, field           int
+	focus                   screen
+	previewID               uint64
+	dialog                  dialog
+	queue                   *selection
+	queueCursor, queueField int
+}
+type model struct {
+	catalogView
+	inputCategory           qqmusic.CatalogKind
+	queueCursor, queueField int
+	loadingLists            bool
+	previewID               uint64
+	origin                  *snapshot
+	list                    qqmusic.Playlist
+	saved                   []Choice
+	focus                   screen
+	dialog                  dialog
+	cursor, field, choice   int
+	text                    []rune
+	browseNote              string
+	loginText               string
+	loginRequired           bool
+	notice, pollError       string
+	syncing                 bool
+
+	active, pending *selection
+	stage           string
+	stageAt         time.Time
+	last            streamplayer.State
+	endConsumed     bool
 }
 
 func newModel(a *App) *model {
-	m := &model{list: a.Playlist, saved: append([]Choice(nil), a.Saved...), notice: a.Notice, playing: -1, pendingPlay: -1, pendingIndex: -1}
-	if a.Playlist.ID == 0 {
+	m := &model{list: a.Playlist, saved: append([]Choice(nil), a.Saved...), notice: a.Notice, loginRequired: a.LoginRequired}
+	if m.list.ID == 0 {
 		m.focus = library
 	}
 	return m
@@ -101,21 +147,27 @@ func orderedIndex(current, length, delta int) (int, bool) {
 	return next, next >= 0 && next < length
 }
 
+func sameTrack(a, b qqmusic.Track) bool {
+	if a.MID != "" && b.MID != "" {
+		return a.MID == b.MID
+	}
+	return a.ID > 0 && a.ID == b.ID
+}
+
 func findTrack(old []qqmusic.Track, index int, tracks []qqmusic.Track) int {
 	if index < 0 || index >= len(old) {
 		return -1
 	}
 	// Preserve the occurrence number of repeated tracks after a refresh.
 	t := old[index]
-	same := func(s qqmusic.Track) bool { return t.MID != "" && t.MID == s.MID || t.ID > 0 && t.ID == s.ID }
 	n := 0
 	for _, s := range old[:index] {
-		if same(s) {
+		if sameTrack(t, s) {
 			n++
 		}
 	}
 	for i, s := range tracks {
-		if same(s) {
+		if sameTrack(t, s) {
 			if n == 0 {
 				return i
 			}
@@ -125,29 +177,101 @@ func findTrack(old []qqmusic.Track, index int, tracks []qqmusic.Track) int {
 	return -1
 }
 
-func (m *model) showResults(query string, tracks []qqmusic.Track) {
-	if m.origin == nil {
-		m.origin = &snapshot{m.list, m.cursor, m.playing, m.focus}
+// Follow the selected credit if a refresh reorders a track or its performers.
+func restoreTrackCursor(old []qqmusic.Track, cursor, field int, tracks []qqmusic.Track) (int, int) {
+	next := findTrack(old, cursor, tracks)
+	if next < 0 {
+		return 0, 0
 	}
-	m.list = qqmusic.Playlist{Name: "搜索 · " + query, Tracks: tracks}
-	m.cursor, m.playing, m.focus = 0, -1, songs
-	m.observed = false
+	if field < 2 {
+		return next, field
+	}
+	before := old[cursor].Performers()
+	if field-2 < len(before) {
+		artist := before[field-2]
+		for i, candidate := range tracks[next].Performers() {
+			if artist.MID != "" && candidate.MID != "" {
+				if artist.MID == candidate.MID {
+					return next, i + 2
+				}
+			} else if artist.Name == candidate.Name {
+				return next, i + 2
+			}
+		}
+	}
+	return next, 0
+}
+
+func (m *model) enterCatalog(view catalogView, nested bool) {
+	m.origin = m.snapshot()
+	if !nested {
+		for m.origin.origin != nil {
+			m.origin = m.origin.origin
+		}
+	}
+	m.previewID = 0
+	m.catalogView = view
+	name := "搜索 · " + view.query + " · " + categoryName(view.category)
+	if view.item.ID != "" {
+		name = categoryName(view.item.Kind) + " · " + view.item.Name
+	}
+	m.list = qqmusic.Playlist{Name: name}
+	m.cursor, m.field, m.focus, m.dialog = 0, 0, songs, noDialog
+	m.queueCursor, m.queueField = 0, 0
+}
+func (m *model) snapshot() *snapshot {
+	s := &snapshot{catalogView: m.catalogView, list: m.list, cursor: m.cursor, field: m.field, focus: m.focus, previewID: m.previewID, origin: m.origin, note: m.browseNote, dialog: m.dialog}
+	if m.dialog == queueView {
+		s.queue, s.queueCursor, s.queueField = m.transport(), m.queueCursor, m.queueField
+	}
+	return s
 }
 func (m *model) back() {
 	if o := m.origin; o != nil {
-		m.list, m.cursor, m.playing, m.focus = o.list, o.cursor, o.playing, o.focus
-		m.observed = false
-		m.origin = nil
+		m.list, m.cursor, m.field, m.focus, m.previewID = o.list, o.cursor, o.field, o.focus, o.previewID
+		m.catalogView, m.origin, m.browseNote = o.catalogView, o.origin, o.note
+		m.dialog, m.queueCursor, m.queueField = o.dialog, o.queueCursor, o.queueField
+		m.followQueueChange(o.queue)
 	}
 }
-func (m *model) replace(p qqmusic.Playlist) {
-	selected, playing := 0, -1
-	if p.ID == m.list.ID {
-		selected = max(0, findTrack(m.list.Tracks, m.cursor, p.Tracks))
-		playing = findTrack(m.list.Tracks, m.playing, p.Tracks)
+
+func (m *model) followQueueChange(before *selection) {
+	if m.dialog != queueView {
+		return
 	}
-	m.list, m.cursor, m.playing, m.focus = p, selected, playing, songs
-	m.observed = false
+	next := m.transport()
+	if before == next || (before != nil && next != nil && sameQueue(before.list, next.list)) {
+		return
+	}
+	m.queueCursor, m.queueField = 0, 0
+	if next != nil {
+		m.queueCursor = next.index
+	}
+}
+func (m *model) contentLen() int {
+	if m.kind != "" && m.kind != qqmusic.CatalogSongs {
+		return len(m.entries)
+	}
+	return len(m.list.Tracks)
+}
+func (m *model) transport() *selection {
+	if m.active != nil {
+		return m.active
+	}
+	return m.pending
+}
+func (m *model) showPlaylist(p qqmusic.Playlist) {
+	selected, field := 0, 0
+	if p.ID == m.list.ID {
+		selected, field = restoreTrackCursor(m.list.Tracks, m.cursor, m.field, p.Tracks)
+	}
+	m.origin = nil
+	m.previewID = 0
+	m.catalogView = catalogView{}
+	m.list, m.cursor, m.field, m.focus = p, selected, field, songs
+}
+func (m *model) replace(p qqmusic.Playlist) {
+	m.showPlaylist(p)
 	for i := range m.saved {
 		if m.saved[i].ID == p.ID {
 			m.saved[i].Name = p.Name
@@ -157,47 +281,14 @@ func (m *model) replace(p qqmusic.Playlist) {
 	m.saved = append(m.saved, Choice{p.ID, p.Name})
 }
 
-func sameMetadata(t qqmusic.Track, s streamplayer.State) bool {
-	return strings.TrimSpace(t.Title) != "" && strings.TrimSpace(t.Artist) != "" &&
-		s.Matches(t.Title, t.Artist)
-}
-
-// Prefer the end-of-file event. With metadata alone, look for a fresh
-// transition from Playing near the end to Stopped.
-func (m *model) observe(s streamplayer.State, at time.Time) bool {
-	prev, was, seenAt := m.last, m.observed, m.observedAt
-	m.last, m.observed, m.observedAt = s, false, at
-	if m.playing < 0 || m.playing >= len(m.list.Tracks) {
+// Only end-file from the owned mpv may advance a queue. Different
+// recordings and unrelated failures can have identical display metadata.
+func (m *model) observe(s streamplayer.State) bool {
+	m.last = s
+	if m.active == nil || m.endConsumed || s.Status != "Stopped" || s.EndedMID == "" || s.EndedMID != m.active.track().MID {
 		return false
 	}
-	t := m.list.Tracks[m.playing]
-	if s.EndedMID != "" {
-		if s.Status == "Stopped" && s.EndedMID == t.MID && !m.endConsumed {
-			m.endConsumed = true
-			return true
-		}
-		return false
-	}
-	if !sameMetadata(t, s) {
-		if s.Title != "" && (s.Status == "Playing" || s.Status == "Paused") {
-			m.playing = -1
-		}
-		return false
-	}
-	if s.Status == "Playing" {
-		m.observed = true
-		return false
-	}
-	if s.Status != "Stopped" || !was || at.Sub(seenAt) > 7*time.Second || prev.Duration <= 0 ||
-		prev.Position <= 0 || prev.Duration-prev.Position > 4*time.Second {
-		return false
-	}
-	// Different versions can have the same displayed title/artist.
-	for i, other := range m.list.Tracks {
-		if i != m.playing && sameMetadata(other, s) {
-			return false
-		}
-	}
+	m.endConsumed = true
 	return true
 }
 

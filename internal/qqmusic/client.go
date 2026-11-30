@@ -13,10 +13,51 @@ import (
 	"time"
 )
 
+type Artist struct {
+	Name string
+	MID  string `json:",omitempty"`
+}
+
 type Track struct {
 	ID                 int64
 	MID, Title, Artist string
+	Artists            []Artist `json:",omitempty"`
+	MediaMID           string   `json:",omitempty"`
+	SongType           int      `json:",omitempty"`
 }
+
+// Performers returns the credits in display order. Older snapshots and the
+// singerName-only endpoint have just the joined display name.
+func (t Track) Performers() []Artist {
+	if len(t.Artists) > 0 {
+		return t.Artists
+	}
+	var artists []Artist
+	for _, name := range strings.Split(t.Artist, " / ") {
+		if name = strings.TrimSpace(name); name != "" {
+			artists = append(artists, Artist{Name: name})
+		}
+	}
+	return artists
+}
+
+// Keep the display text used by the transport and the provider identities in sync.
+func (t *Track) setArtists(artists []Artist) {
+	t.Artists = nil
+	var names []string
+	for _, a := range artists {
+		a.Name = strings.TrimSpace(a.Name)
+		if a.Name != "" {
+			a.MID = strings.TrimSpace(a.MID)
+			t.Artists = append(t.Artists, a)
+			names = append(names, a.Name)
+		}
+	}
+	t.Artist = strings.Join(names, " / ")
+}
+
+// Preview receives the validated prefix. Only the completed result is persisted.
+type Preview = func(Playlist, int)
 
 type Playlist struct {
 	ID     int64
@@ -70,12 +111,19 @@ func Fetch(ctx context.Context, key string, id int64) (Playlist, error) {
 }
 
 func fetch(ctx context.Context, client *http.Client, key string, id int64) (Playlist, error) {
+	return fetchPages(ctx, client, key, id, nil)
+}
+
+func FetchPages(ctx context.Context, key string, id int64, preview Preview) (Playlist, error) {
+	return fetchPages(ctx, apiClient, key, id, preview)
+}
+func fetchPages(ctx context.Context, client *http.Client, key string, id int64, preview Preview) (Playlist, error) {
 	key = strings.TrimSpace(key)
 	if id <= 0 {
 		return Playlist{}, errors.New("歌单 ID 必须是正整数")
 	}
 	if key == "" {
-		return fetchPublic(ctx, client, id)
+		return fetchPublic(ctx, client, id, preview)
 	}
 	p := Playlist{ID: id}
 	var expected *int
@@ -142,6 +190,9 @@ func fetch(ctx context.Context, client *http.Client, key string, id int64) (Play
 		}
 		if len(data.Tracks) == 0 || (expected != nil && len(p.Tracks) >= *expected) {
 			return Playlist{}, errors.New("歌单分页响应不一致，请刷新重试")
+		}
+		if preview != nil && expected != nil {
+			preview(p, *expected)
 		}
 	}
 	return Playlist{}, errors.New("歌单超出分页限制")

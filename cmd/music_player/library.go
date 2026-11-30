@@ -14,39 +14,47 @@ import (
 )
 
 type session struct {
-	store profile.Store
-	key   string
-	fetch func(context.Context, string, int64) (qqmusic.Playlist, error)
+	store    profile.Store
+	key, uid string
+	fetch    func(context.Context, string, int64, qqmusic.Preview) (qqmusic.Playlist, error)
+}
+
+func openSession(root, key, uid string) session {
+	if uid == "" {
+		return session{store: profile.Open(root, key), key: key, fetch: qqmusic.FetchPages}
+	}
+	return session{store: profile.Open(root, "qq-account:"+uid), uid: uid, fetch: func(ctx context.Context, _ string, id int64, preview qqmusic.Preview) (qqmusic.Playlist, error) {
+		return account.FetchPages(ctx, id, preview)
+	}}
 }
 
 func synced(s profile.Snapshot) string {
 	return "上次同步 " + s.Synced.Local().Format("2006-01-02 15:04:05")
 }
 
-func (s session) refresh(ctx context.Context, id int64) (profile.Snapshot, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+func (s session) refresh(ctx context.Context, id int64, preview qqmusic.Preview) (profile.Snapshot, error) {
+	ctx, cancel := context.WithTimeout(account.ForUser(ctx, s.uid), 2*time.Minute)
 	defer cancel()
-	list, err := s.fetch(ctx, s.key, id)
+	list, err := s.fetch(ctx, s.key, id, preview)
 	if err != nil {
 		return profile.Snapshot{}, err
 	}
 	if list.ID != id {
 		return profile.Snapshot{}, errors.New("返回的歌单与请求不一致")
 	}
-	snap, err := s.store.Save(list)
-	if err == nil {
-		err = s.store.Select(id)
+	if err := ctx.Err(); err != nil {
+		return profile.Snapshot{}, err
 	}
-	return snap, err
+	return s.store.Save(list)
 }
 
-func (s session) start(ctx context.Context, id int64) (profile.Snapshot, string, error) {
-	snap, err := s.refresh(ctx, id)
+func (s session) cachedOrFresh(ctx context.Context, id int64, preview qqmusic.Preview) (profile.Snapshot, string, error) {
+	snap, err := s.refresh(ctx, id, preview)
 	if err == nil {
 		return snap, "", nil
 	}
 	if errors.Is(err, qqmusic.ErrAuthorization) {
-		return profile.Snapshot{}, "", fmt.Errorf("%w；请用 -login 重新连接", err)
+		return profile.Snapshot{}, "", err
 	}
 	if ctx.Err() != nil {
 		return profile.Snapshot{}, "", ctx.Err()
@@ -55,63 +63,53 @@ func (s session) start(ctx context.Context, id int64) (profile.Snapshot, string,
 	if loadErr != nil {
 		return profile.Snapshot{}, "", err
 	}
-	if selectErr := s.store.Select(id); selectErr != nil {
-		return profile.Snapshot{}, "", selectErr
-	}
 	return cached, fmt.Sprintf("同步失败，显示缓存（%s）：%s", synced(cached), safeText(err.Error())), nil
 }
-func (s session) load(ctx context.Context, raw string) (qqmusic.Playlist, error) {
+func (s session) load(ctx context.Context, raw string, preview qqmusic.Preview) (qqmusic.Playlist, error) {
 	id, err := qqmusic.ResolvePlaylistInput(ctx, strings.TrimSpace(raw))
 	if err != nil {
 		return qqmusic.Playlist{}, err
 	}
-	snap, err := s.refresh(ctx, id)
-	if errors.Is(err, qqmusic.ErrAuthorization) {
-		return qqmusic.Playlist{}, fmt.Errorf("%w；请用 -login 重新连接", err)
+	if preview != nil {
+		if cached, err := s.store.Load(id); err == nil {
+			preview(cached.List, len(cached.List.Tracks))
+		}
 	}
+	snap, err := s.refresh(ctx, id, preview)
 	return snap.List, err
 }
 
-func (s session) syncInteractive(ctx context.Context, id int64, playlist, query string, signedIn bool) (tui.SyncResult, error) {
+func (s session) syncPlaylist(ctx context.Context, preview qqmusic.Preview) (tui.SyncResult, error) {
 	var out tui.SyncResult
-	var notes []string
-	if playlist != "" || query == "" && id > 0 {
-		// Show the cached playlist while this runs. Leave manual refreshes
-		// their normal timeout for large playlists.
-		syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if playlist != "" {
-			resolved, err := qqmusic.ResolvePlaylistInput(syncCtx, playlist)
-			if err != nil {
-				return out, err
-			}
-			id = resolved
-		}
-		snap, notice, err := s.start(syncCtx, id)
-		if err != nil {
-			if ctx.Err() != nil {
-				return out, ctx.Err()
-			}
-			notes = append(notes, "启动歌单同步未完成："+err.Error())
-		} else {
-			out.Playlist = snap.List
-			if notice == "" {
-				notice = synced(snap)
-			}
-			notes = append(notes, notice)
-		}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	id := s.store.Last()
+	if id <= 0 {
+		return out, nil
 	}
+	snap, notice, err := s.cachedOrFresh(ctx, id, preview)
+	if err != nil {
+		// A refresh timeout can still show the complete snapshot saved on disk.
+		if errors.Is(err, context.DeadlineExceeded) {
+			if cached, loadErr := s.store.Load(id); loadErr == nil {
+				return tui.SyncResult{Playlist: cached.List, Notice: "同步超时，显示缓存 · " + synced(cached)}, nil
+			}
+		}
+		return out, err
+	}
+	if notice == "" {
+		notice = synced(snap)
+	}
+	return tui.SyncResult{Playlist: snap.List, Notice: notice}, nil
+}
+
+func (s session) syncLibrary(ctx context.Context) ([]tui.Choice, error) {
 	var remote []account.Choice
-	if signedIn {
-		listsCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	var err error
+	if s.uid != "" {
+		ctx, cancel := context.WithTimeout(account.ForUser(ctx, s.uid), 8*time.Second)
 		defer cancel()
-		var err error
-		remote, err = account.Lists(listsCtx)
-		if err != nil && ctx.Err() == nil {
-			notes = append(notes, "账号歌单读取失败："+err.Error())
-		}
+		remote, err = account.Lists(ctx)
 	}
-	out.Saved = choices(remote, s.store.Choices())
-	out.Notice = strings.Join(notes, " · ")
-	return out, ctx.Err()
+	return choices(remote, s.store.Choices()), err
 }

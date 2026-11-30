@@ -27,13 +27,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install mpv for the Linux playback test
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mpv
       - run: go test -buildvcs=false ./...
       - run: go vet -buildvcs=false ./...
+      - run: python -m unittest discover -s scripts -p test_package.py
 
       # Exercise the same source installer used after git clone, then check lookup
       # outside of the repository.
@@ -42,7 +38,7 @@ jobs:
         shell: bash
         run: |
           sh ./install.sh
-          "$HOME/.local/share/music_player/venv/bin/python" -m unittest discover -s internal/account -p test_bridge.py
+          "$HOME/.local/share/music_player/venv/bin/python" -m unittest discover -s internal/account -p 'test_*.py'
           cd /tmp
           . "$HOME/.profile"
           command -v music_player
@@ -53,7 +49,7 @@ jobs:
         shell: powershell
         run: |
           .\install.ps1
-          & ".\.venv\Scripts\python.exe" -m unittest discover -s internal/account -p test_bridge.py
+          & ".\.venv\Scripts\python.exe" -m unittest discover -s internal/account -p 'test_*.py'
           if ($LASTEXITCODE -ne 0) { throw 'QR SDK contract tests failed.' }
           Set-Location $env:RUNNER_TEMP
           (Get-Command music_player.exe -CommandType Application).Source
@@ -62,37 +58,65 @@ jobs:
 
       - name: Prepare bundled mpv
         run: python scripts/prepare_mpv.py --target ${{ matrix.target }} --output dist/mpv-runtime
+      - name: Prepare bundled Python and QQ Music SDK
+        run: python scripts/prepare_python.py --target ${{ matrix.target }} --output dist/python-runtime
       - name: Package release
-        run: python scripts/package.py --target ${{ matrix.target }} --mpv-bundle dist/mpv-runtime
-      - name: Run mpv from the extracted Linux release
+        run: python scripts/package.py --target ${{ matrix.target }} --mpv-bundle dist/mpv-runtime --python-bundle dist/python-runtime
+      - name: Exercise the extracted Linux release
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          MUSIC_PLAYER_REQUIRE_MPV: '1'
+          MUSIC_PLAYER_REQUIRE_BUNDLE: '1'
         run: |
-          tar -xzf dist/music_player-linux-amd64.tar.gz -C "$RUNNER_TEMP"
-          cd /tmp
-          "$RUNNER_TEMP/music_player-linux-amd64/mpv-runtime/mpv" --version
-      - name: Install the extracted Windows release
+          unpack="$RUNNER_TEMP/release with spaces"
+          mkdir -p "$unpack"
+          tar -xzf dist/music_player-linux-amd64.tar.gz -C "$unpack"
+          root="$unpack/music_player-linux-amd64"
+          go test -c -o "$root/transport-check" ./internal/streamplayer
+          go test -c -o "$root/account-check" ./internal/account
+          cd "$RUNNER_TEMP"
+          "$root/account-check" -test.v -test.run '^TestExtractedAccountRuntime$'
+          "$root/music_player" --version | grep -F "${GITHUB_SHA:0:12}"
+          "$root/python-runtime/bin/python3" -I -B -m unittest discover -s "$GITHUB_WORKSPACE/internal/account" -p 'test_*.py'
+          "$root/transport-check" -test.v -test.run '^TestRealMpvTransport$'
+          sh "$root/install.sh"
+          test "$(readlink -f "$HOME/.local/bin/music_player")" = "$root/music_player"
+          "$HOME/.local/bin/music_player" --version
+      - name: Exercise the extracted Windows release
         if: runner.os == 'Windows'
         shell: powershell
+        env:
+          MUSIC_PLAYER_REQUIRE_MPV: '1'
+          MUSIC_PLAYER_REQUIRE_BUNDLE: '1'
         run: |
           $unpack = Join-Path $env:RUNNER_TEMP 'release with spaces'
           Expand-Archive -LiteralPath dist/music_player-windows-amd64.zip -DestinationPath $unpack
           $root = Join-Path $unpack 'music_player-windows-amd64'
+          go test -c -o "$root\transport-check.exe" ./internal/streamplayer
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the transport test.' }
+          go test -c -o "$root\account-check.exe" ./internal/account
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the account runtime test.' }
           Set-Location $env:RUNNER_TEMP
-          & "$root\mpv.com" --version
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled mpv could not start.' }
+          & "$root\account-check.exe" -test.v -test.run '^TestExtractedAccountRuntime$'
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled account runtime failed.' }
+          $version = & "$root\music_player.exe" --version
+          if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch $env:GITHUB_SHA.Substring(0, 12)) { throw 'Missing build ID.' }
+          & "$root\python-runtime\python.exe" -I -B -m unittest discover -s "$env:GITHUB_WORKSPACE\internal\account" -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Relocated QR SDK failed.' }
+          & "$root\transport-check.exe" -test.v -test.run '^TestRealMpvTransport$'
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled mpv transport failed.' }
           $installOutput = & "$root\install.ps1"
           $installOutput
           $summary = $installOutput -join "`n"
-          if ($summary -notmatch '(?s)Usage of music_player\.exe:.*Installed .*Python environment: .*Run music_player\.exe -login in PowerShell\.') {
-            throw 'The installer did not print its help and login instructions in order.'
-          }
+          $versionWord = -join ([char[]](0x7248, 0x672C))
+          if ($summary -notmatch '(?s)Usage of music_player\.exe:.*Installed .*Python environment: .*Run music_player\.exe in PowerShell\.' -or
+              -not $summary.Contains($versionWord)) { throw 'Missing or incorrectly decoded installer help.' }
+          if (Test-Path -LiteralPath "$root\.venv") { throw 'Release installer unexpectedly created a venv.' }
           if ((Get-Command music_player.exe -CommandType Application).Source -ne "$root\music_player.exe") {
             throw 'The extracted player did not take precedence on PATH.'
           }
-          & "$root\.venv\Scripts\python.exe" -I -c "import sys, pathlib, qqmusic_api; assert pathlib.Path(qqmusic_api.__file__).is_relative_to(pathlib.Path(sys.argv[1]))" "$root\.venv"
-          if ($LASTEXITCODE -ne 0) { throw 'SDK was not installed in the extracted directory.' }
-          music_player.exe -help
+          music_player.exe --version
           if ($LASTEXITCODE -ne 0) { throw 'Extracted player smoke test failed.' }
       - uses: actions/upload-artifact@v4
         with:

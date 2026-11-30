@@ -25,7 +25,7 @@ func accountDir() (string, error) {
 func identity(raw json.RawMessage) (string, error) {
 	var c credential
 	if json.Unmarshal(raw, &c) != nil || c.MusicID <= 0 || c.Key == "" {
-		return "", errors.New("扫码凭据无效，请用 -login 重新登录")
+		return "", errors.New("扫码凭据无效，请重新扫码登录")
 	}
 	return strconv.FormatInt(c.MusicID, 10), nil
 }
@@ -77,17 +77,4 @@ func save(raw json.RawMessage) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), filepath.Join(dir, "session"))
-}
-
-// Logout forgets only this operating system user's QR session.
-func Logout() error {
-	dir, err := accountDir()
-	if err != nil {
-		return err
-	}
-	err = os.Remove(filepath.Join(dir, "session"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
 }

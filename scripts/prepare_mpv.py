@@ -24,6 +24,15 @@ ASSETS = {
 }
 
 
+def verify_sha256(path: Path, expected: str) -> None:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError(f"Download hash mismatch for {path.name}")
+
+
 def fetch(url: str, dest: Path) -> None:
     subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error",
                     "--retry", "3", "--max-time", "180", "--output", str(dest), url], check=True)
@@ -35,12 +44,7 @@ def prepare(target: str, dest: Path) -> None:
         stage = Path(tmp)
         artifact = stage / url.rsplit("/", 1)[1]
         fetch(url, artifact)
-        digest = hashlib.sha256()
-        with artifact.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest() != expected:
-            raise ValueError(f"mpv download hash mismatch for {target}")
+        verify_sha256(artifact, expected)
 
         if target.startswith("windows"):
             runtime = stage / "runtime"

@@ -4,17 +4,15 @@ package account
 
 import (
 	"errors"
-	"os"
 	"runtime"
 	"syscall"
 	"unsafe"
 )
 
 var (
-	crypt          = syscall.NewLazyDLL("crypt32.dll")
-	kernel         = syscall.NewLazyDLL("kernel32.dll")
-	localFree      = kernel.NewProc("LocalFree")
-	setConsoleMode = kernel.NewProc("SetConsoleMode")
+	crypt     = syscall.NewLazyDLL("crypt32.dll")
+	kernel    = syscall.NewLazyDLL("kernel32.dll")
+	localFree = kernel.NewProc("LocalFree")
 )
 
 type dataBlob struct {
@@ -38,16 +36,4 @@ func cryptBlob(b []byte, proc *syscall.LazyProc) ([]byte, error) {
 	}
 	defer localFree.Call(uintptr(unsafe.Pointer(out.Data)))
 	return append([]byte(nil), unsafe.Slice(out.Data, out.Length)...), nil
-}
-
-func qrConsole() func() {
-	h := syscall.Handle(os.Stderr.Fd())
-	var old uint32
-	if syscall.GetConsoleMode(h, &old) == nil {
-		ok, _, _ := setConsoleMode.Call(uintptr(h), uintptr(old|0x5))
-		if ok != 0 {
-			return func() { setConsoleMode.Call(uintptr(h), uintptr(old)) }
-		}
-	}
-	return func() {}
 }

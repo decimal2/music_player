@@ -15,7 +15,7 @@ if [ -f "$root/go.mod" ]; then
     command -v go >/dev/null || { echo "Install Go 1.22+ to build a checkout, or download a Linux release." >&2; exit 1; }
     (cd "$root" && go build -buildvcs=false -trimpath -o "$stage" ./cmd/music_player)
 elif [ -f "$root/music_player" ]; then
-    if [ -x "$bundled_mpv" ]; then
+    if [ -x "$bundled_mpv" ] || [ -d "$root/python-runtime" ]; then
         rm -- "$stage"
         ln -s -- "$root/music_player" "$stage"
     else
@@ -28,7 +28,10 @@ fi
 [ -L "$stage" ] || chmod 755 "$stage"
 "$stage" -help >/dev/null 2>&1 || { echo "The executable cannot run on this machine. Use a matching release or build the checkout." >&2; exit 1; }
 
-if [ -n "${MUSIC_PLAYER_PYTHON:-}" ]; then
+if [ -d "$root/python-runtime" ]; then
+    "$root/python-runtime/bin/python3" -I -B -c 'from qqmusic_api import Client, Credential' || {
+        echo "The bundled Python runtime is incomplete. Extract the complete release again." >&2; exit 1; }
+elif [ -n "${MUSIC_PLAYER_PYTHON:-}" ]; then
     "$MUSIC_PLAYER_PYTHON" -c 'from importlib.metadata import version; assert version("qqmusic-api-python") == "0.9.0"; import qqmusic_api' || {
         echo "Use a configured MUSIC_PLAYER_PYTHON or unset it to install the private Python environment." >&2; exit 1; }
 else

@@ -12,7 +12,7 @@ import (
 
 // Public playlists can be read from the same catalog the QQ Music web client
 // uses. The gateway for account-authorized playlists is handled by Fetch.
-func fetchPublic(ctx context.Context, client *http.Client, id int64) (Playlist, error) {
+func fetchPublic(ctx context.Context, client *http.Client, id int64, preview Preview) (Playlist, error) {
 	const pageSize = 100
 	p := Playlist{ID: id}
 	var expected int
@@ -44,8 +44,11 @@ func fetchPublic(ctx context.Context, client *http.Client, id int64) (Playlist, 
 					Songs []struct {
 						ID               int64
 						MID, Title, Name string
-						Type             *int
-						Singer           []struct{ Name string }
+						File             struct {
+							MediaMID string `json:"media_mid"`
+						}
+						Type   *int
+						Singer []Artist
 					} `json:"songlist"`
 				} `json:"data"`
 			} `json:"list"`
@@ -78,13 +81,11 @@ func fetchPublic(ctx context.Context, client *http.Client, id int64) (Playlist, 
 			if title == "" || s.MID == "" {
 				return Playlist{}, errors.New("公开歌单中含有缺少标识或标题的歌曲")
 			}
-			var artists []string
-			for _, artist := range s.Singer {
-				if artist.Name != "" {
-					artists = append(artists, artist.Name)
-				}
+			track := Track{MID: s.MID, Title: title}
+			track.setArtists(s.Singer)
+			if s.Type != nil {
+				track.MediaMID, track.SongType = s.File.MediaMID, *s.Type
 			}
-			track := Track{MID: s.MID, Title: title, Artist: strings.Join(artists, " / ")}
 			if s.Type != nil && *s.Type == 0 && s.ID > 0 && s.ID <= 4294967295 {
 				track.ID = s.ID
 			}
@@ -98,6 +99,9 @@ func fetchPublic(ctx context.Context, client *http.Client, id int64) (Playlist, 
 		}
 		if len(d.Songs) == 0 || len(p.Tracks) >= expected {
 			return Playlist{}, errors.New("公开歌单分页响应不一致")
+		}
+		if preview != nil {
+			preview(p, expected)
 		}
 	}
 	return Playlist{}, errors.New("公开歌单超出分页限制")

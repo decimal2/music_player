@@ -40,12 +40,6 @@ func TestLocalAccountLifecycle(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal(info.Mode())
 	}
-	if err = Logout(); err != nil {
-		t.Fatal(err)
-	}
-	if err = Logout(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestQRModuleSampling(t *testing.T) {
@@ -79,7 +73,7 @@ func TestQRModuleSampling(t *testing.T) {
 		t.Fatal(len(rows))
 	}
 	for i, line := range rows {
-		cells := []rune(strings.TrimSuffix(strings.TrimPrefix(line, "\x1b[30;107m"), "\x1b[0m"))
+		cells := []rune(line)
 		if len(cells) != 41 {
 			t.Fatal(len(cells))
 		}

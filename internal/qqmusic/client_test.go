@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -50,7 +51,7 @@ func TestFetchOrderedPages(t *testing.T) {
 		}
 	})}
 	p, err := fetch(context.Background(), client, "test", 42)
-	if err != nil || p.ID != 42 || p.Name != "test" || len(p.Tracks) != 2 || p.Tracks[0] != (Track{MID: "b", Title: "晚风", Artist: "歌手"}) || p.Tracks[1].MID != "a" {
+	if err != nil || p.ID != 42 || p.Name != "test" || len(p.Tracks) != 2 || !reflect.DeepEqual(p.Tracks[0], Track{MID: "b", Title: "晚风", Artist: "歌手"}) || p.Tracks[1].MID != "a" {
 		t.Fatalf("%+v, %v", p, err)
 	}
 }
@@ -147,7 +148,7 @@ func TestPublicPlaylistOffsetsAndOrder(t *testing.T) {
 		calls++
 		switch calls {
 		case 1:
-			return reply(200, `{"code":0,"list":{"code":0,"data":{"code":0,"total_song_num":2,"hasmore":1,"dirinfo":{"id":42,"title":"歌单"},"songlist":[{"id":12,"type":0,"mid":"z","title":"版 A","singer":[{"name":"甲"},{"name":"乙"}]}]}}}`), nil
+			return reply(200, `{"code":0,"list":{"code":0,"data":{"code":0,"total_song_num":2,"hasmore":1,"dirinfo":{"id":42,"title":"歌单"},"songlist":[{"id":12,"type":0,"mid":"z","title":"版 A","singer":[{"name":"甲","mid":"id-a"},{"name":"乙","mid":"id-b"}]}]}}}`), nil
 		case 2:
 			return reply(200, `{"code":0,"list":{"code":0,"data":{"code":0,"total_song_num":2,"hasmore":0,"dirinfo":{"id":42,"title":"歌单"},"songlist":[{"id":100,"type":111,"mid":"s","name":"铃声"}]}}}`), nil
 		default:
@@ -156,7 +157,19 @@ func TestPublicPlaylistOffsetsAndOrder(t *testing.T) {
 		}
 	})}
 	p, err := fetch(context.Background(), client, "", 42)
-	if err != nil || len(p.Tracks) != 2 || p.Tracks[0] != (Track{ID: 12, MID: "z", Title: "版 A", Artist: "甲 / 乙"}) || p.Tracks[1].ID != 0 {
+	want := Track{ID: 12, MID: "z", Title: "版 A", Artist: "甲 / 乙", Artists: []Artist{{Name: "甲", MID: "id-a"}, {Name: "乙", MID: "id-b"}}}
+	if err != nil || len(p.Tracks) != 2 || !reflect.DeepEqual(p.Tracks[0], want) || p.Tracks[1].ID != 0 {
 		t.Fatalf("%+v, %v", p, err)
+	}
+}
+
+func TestPerformerNamesFromLegacyCache(t *testing.T) {
+	var track Track
+	if err := json.Unmarshal([]byte(`{"Artist": "AC/DC / HOYO-MiX"}`), &track); err != nil {
+		t.Fatal(err)
+	}
+	want := []Artist{{Name: "AC/DC"}, {Name: "HOYO-MiX"}}
+	if got := track.Performers(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

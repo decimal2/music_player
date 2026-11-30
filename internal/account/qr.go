@@ -60,7 +60,6 @@ func drawQR(w io.Writer, b []byte) error {
 	}
 	var out strings.Builder
 	for y := -4; y < n+4; y += 2 {
-		out.WriteString("\033[30;107m")
 		for x := -4; x < n+4; x++ {
 			upper, lower := cell(x, y), cell(x, y+1)
 			switch {
@@ -74,7 +73,7 @@ func drawQR(w io.Writer, b []byte) error {
 				out.WriteByte(' ')
 			}
 		}
-		out.WriteString("\033[0m\n")
+		out.WriteByte('\n')
 	}
 	_, err = fmt.Fprint(w, out.String())
 	return err
